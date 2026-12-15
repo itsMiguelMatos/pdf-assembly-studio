@@ -4,6 +4,10 @@ A local desktop workspace for assembling documents page by page. Folio is useful
 
 ![Folio with two sample documents](docs/media/screenshot.png)
 
+## Web edition — Oficina de Documentos
+
+The browser edition keeps the desktop project intact and uses PDF.js for previews and pdf-lib for page assembly. Documents are processed locally in the browser; an internet connection is required to load the pinned dependencies. See [web setup, deployment and test notes](docs/WEB.md). The [GitHub Pages address](https://itsmiguelmatos.github.io/pdf-assembly-studio/) is available once Pages is configured for `main` / `docs`.
+
 ## Using the workspace
 
 1. On Windows, install Java 17 or newer and Python 3. Run `setup.bat` once to create a virtual environment and install the PDF dependencies. Internet access is needed for that installation. Then open `run.bat`.
