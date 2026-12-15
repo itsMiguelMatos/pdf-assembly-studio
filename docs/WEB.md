@@ -1,4 +1,4 @@
-# folio. — Oficina de Documentos (versão web)
+# folio. Oficina de Documentos (versão web)
 
 A versão web mantém a interface da oficina de documentos e roda no navegador. A ordem de saída é a ordem da bancada; cada página é copiada do documento de origem, sem converter o conteúdo do PDF em uma imagem.
 
@@ -17,6 +17,14 @@ python -m http.server 8000 --directory docs
 ```
 
 Abra http://localhost:8000 no navegador. O aplicativo usa versões fixas de PDF.js e pdf-lib via jsDelivr e fontes Google; é preciso internet para carregar as dependências. Os documentos não são enviados a essas dependências nem a um backend pela aplicação.
+
+## Privacidade e descarte da sessão
+
+O GitHub Pages hospeda apenas os arquivos públicos da aplicação. Os PDFs selecionados, nomes de arquivos, miniaturas, ordem das páginas e resultado da montagem são processados na memória do navegador. O Folio não envia documentos ao GitHub, não possui banco de dados ou histórico de documentos no servidor e não usa armazenamento persistente da sessão no navegador.
+
+Ao sair, navegar para outra página ou recarregar, a sessão é descartada. O botão **Limpar sessão** permite fazer isso manualmente, inclusive durante o processamento. Links temporários de download são revogados. Os arquivos originais e os PDFs que o visitante já salvou no dispositivo não são excluídos.
+
+O GitHub e os provedores das bibliotecas e fontes podem receber metadados normais de acesso, como endereço IP. O navegador pode guardar os arquivos estáticos do site em cache. Isso não equivale ao armazenamento dos PDFs. Não é possível garantir apagamento forense de todas as cópias em memória, cache administrado pelo navegador ou pelo sistema operacional; a aplicação não é uma ferramenta de anonimização ou redação de documentos.
 
 ## Operações
 
