@@ -11,6 +11,9 @@
     }
     const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
     let busy = false;
+    let sessionEpoch = 0;
+    let activeLoadingTask = null;
+    const downloadUrls = new Set();
     function setBusy(value) { busy = value; renderHeaderStats(); }
 
 
@@ -729,57 +732,68 @@
       if(busy) {showToast("Aguarde a operação atual terminar.");return;}
       const files=Array.from(fileList).filter(f=>f.type==="application/pdf"||/\.pdf$/i.test(f.name));
       if(!files.length){showToast("Escolha um arquivo PDF.");return;}
+      const epoch=sessionEpoch;
       setBusy(true);renderAll();let added=0;const errors=[];let previewErrors=0;
       try {
         const engine=await loadEngine();
+        if(epoch!==sessionEpoch)return;
         for(const file of files){
+          if(epoch!==sessionEpoch)return;
           let pdf;let loadingTask;
           try {
             const bytes=new Uint8Array(await file.arrayBuffer());
+            if(epoch!==sessionEpoch){bytes.fill(0);return;}
             const source=await window.PDFLib.PDFDocument.load(bytes);
+            if(epoch!==sessionEpoch){bytes.fill(0);return;}
             loadingTask=engine.getDocument({data:bytes.slice(),isEvalSupported:false,enableXfa:false,cMapUrl:PDFJS_BASE+"cmaps/",cMapPacked:true,standardFontDataUrl:PDFJS_BASE+"standard_fonts/",wasmUrl:PDFJS_BASE+"wasm/"});
-            loadingTask.onPassword=()=>{loadingTask.destroy();};
+            activeLoadingTask=loadingTask;
+            loadingTask.onPassword=()=>{void loadingTask.destroy().catch(()=>{});};
             pdf=await loadingTask.promise;
+            if(epoch!==sessionEpoch){bytes.fill(0);return;}
             if(source.getPageCount()!==pdf.numPages)throw new Error("Contagem de páginas inconsistente.");
             const pages=[];const docId="doc_"+createUid();const baseTitle=file.name.replace(/\.pdf$/i,"");
             for(let i=1;i<=pdf.numPages;i++){
+              if(epoch!==sessionEpoch){bytes.fill(0);return;}
               showToast(`${file.name}: página ${i}/${pdf.numPages}`);
               let thumbUrl=null;let page;
               try{page=await pdf.getPage(i);const original=page.getViewport({scale:1});const viewport=page.getViewport({scale:Math.min(1.6,800/Math.max(original.width,original.height))});const canvas=document.createElement("canvas");canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);const ctx=canvas.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);await page.render({canvas,canvasContext:ctx,viewport}).promise;thumbUrl=canvas.toDataURL("image/jpeg",.86);canvas.width=canvas.height=0;}
-              catch(e){previewErrors++;console.warn("Falha na prévia",e);}finally{page?.cleanup();}
+              catch{previewErrors++;}finally{page?.cleanup();}
               pages.push({pageIndex:i-1,customName:`${baseTitle} — Pág. ${i}`,title:file.name,subtitle:`Página ${i}`,thumbUrl});
             }
+            if(epoch!==sessionEpoch){bytes.fill(0);return;}
             if(!pages.length)throw new Error("PDF sem páginas.");
             const doc={id:docId,name:file.name,bytes,pages};state.docs.push(doc);
             for(const p of pages)state.sequence.push({...p,uid:createUid(),docId,docName:doc.name,rotation:0});added++;
-          }catch(e){errors.push(file.name+": "+(e.message||"arquivo inválido"));console.warn(e);}
-          finally{try{if(pdf)await pdf.destroy();else if(loadingTask)await loadingTask.destroy();}catch{}}
+          }catch{if(epoch!==sessionEpoch)return;errors.push(file.name+": PDF inválido, protegido ou incompatível.");}
+          finally{try{if(pdf)await pdf.destroy();else if(loadingTask)await loadingTask.destroy();}catch{}if(activeLoadingTask===loadingTask)activeLoadingTask=null;}
         }
-      }catch(e){errors.push(e.message||"Não foi possível carregar o motor PDF.");}
-      finally{state.activeTab="sequence";if(added&&state.sequence.length)selectPage(state.sequence.at(-1).uid,false);setBusy(false);renderAll();}
+      }catch{if(epoch===sessionEpoch)errors.push("Não foi possível carregar o motor PDF.");}
+      finally{if(epoch===sessionEpoch){state.activeTab="sequence";if(added&&state.sequence.length)selectPage(state.sequence.at(-1).uid,false);setBusy(false);renderAll();}}
+      if(epoch!==sessionEpoch)return;
       if(errors.length||previewErrors){showToast(`${added} PDF(s) adicionado(s). ${errors.length} falha(s) de importação; ${previewErrors} prévia(s) indisponível(is).`);if(errors.length)window.alert("Não foi possível importar:\n"+errors.join("\n"));}
       else showToast(`${added} PDF(s) adicionado(s).`);
     }
-    async function buildExportPdf(items) {
+    async function buildExportPdf(items, epoch) {
       if(!window.PDFLib)throw new Error("Motor PDF indisponível. Recarregue a página.");
       const {PDFDocument,degrees}=window.PDFLib;const outPdf=await PDFDocument.create();const loadedCache=new Map();
-      for(const item of items){const doc=getDocById(item.docId);if(!doc?.bytes)throw new Error("Documento original indisponível.");let src=loadedCache.get(doc.id);if(!src){src=await PDFDocument.load(doc.bytes);loadedCache.set(doc.id,src);}const [page]=await outPdf.copyPages(src,[item.pageIndex]);page.setRotation(degrees((page.getRotation().angle+item.rotation)%360));outPdf.addPage(page);}
+      for(const item of items){if(epoch!==sessionEpoch)throw new Error("Sessão encerrada.");const doc=getDocById(item.docId);if(!doc?.bytes)throw new Error("Documento original indisponível.");let src=loadedCache.get(doc.id);if(!src){src=await PDFDocument.load(doc.bytes);loadedCache.set(doc.id,src);}const [page]=await outPdf.copyPages(src,[item.pageIndex]);page.setRotation(degrees((page.getRotation().angle+item.rotation)%360));outPdf.addPage(page);}
       outPdf.setCreator("Folio — Oficina de Documentos");return outPdf.save();
     }
     function getExtractItems(){if(state.activeTab==="sequence")return state.sequence.filter(p=>state.selectedUids.has(p.uid));const doc=getDocById(state.activeTab);return doc?doc.pages.filter(p=>state.docSelectedPages.has(`${doc.id}:${p.pageIndex}`)).map(p=>({...p,docId:doc.id,docName:doc.name,rotation:0})):[];}
-    async function exportItems(items,filename){if(busy||!items.length)return;setBusy(true);try{const bytes=await buildExportPdf(items);downloadBytes(bytes,filename);showToast("PDF pronto para baixar.");}catch(e){showToast("Não foi possível exportar: "+e.message);}finally{setBusy(false);}}
+    async function exportItems(items,filename){if(busy||!items.length)return;const epoch=sessionEpoch;setBusy(true);try{const bytes=await buildExportPdf(items,epoch);if(epoch!==sessionEpoch){bytes.fill(0);return;}downloadBytes(bytes,filename);showToast("PDF pronto para baixar.");}catch{if(epoch===sessionEpoch)showToast("Não foi possível exportar este PDF.");}finally{if(epoch===sessionEpoch)setBusy(false);}}
 
 
     function downloadBytes(bytes, filename) {
       const blob = new Blob([bytes], { type: "application/pdf" });
       const url = URL.createObjectURL(blob);
+      downloadUrls.add(url);
       const a = document.createElement("a");
       a.href = url;
       a.download = filename;
       document.body.appendChild(a);
       a.click();
       a.remove();
-      setTimeout(()=>URL.revokeObjectURL(url),60000);
+      setTimeout(()=>{URL.revokeObjectURL(url);downloadUrls.delete(url);},60000);
     }
 
     function renderAll() {
@@ -793,6 +807,37 @@
       }
       renderInspector();
     }
+
+    // The workspace is intentionally ephemeral. Do not persist files or page state.
+    function clearSession() {
+      sessionEpoch++;
+      const task=activeLoadingTask;
+      activeLoadingTask=null;
+      if(task)void task.destroy().catch(()=>{});
+      for(const doc of state.docs){doc.bytes?.fill(0);doc.pages.length=0;}
+      state.docs.length=0;
+      state.sequence.length=0;
+      state.selectedUids.clear();
+      state.docSelectedPages.clear();
+      state.primarySelectedUid=null;
+      state.inspectedDocPageKey=null;
+      state.activeTab="sequence";
+      handlePointerCancel();
+      for(const url of downloadUrls)URL.revokeObjectURL(url);
+      downloadUrls.clear();
+      clearTimeout(toastTimer);
+      const toast=document.getElementById("folioToast");
+      toast.textContent="";
+      toast.classList.remove("visible");
+      document.getElementById("pdfFileInput").value="";
+      setBusy(false);
+      renderAll();
+    }
+    window.addEventListener("pagehide",clearSession);
+    document.getElementById("clearSessionBtn").addEventListener("click",()=>{
+      if(!state.docs.length&&!busy)return;
+      if(window.confirm("Limpar a bancada e descartar todos os documentos desta sessão?"))clearSession();
+    });
 
     document.getElementById("pdfFileInput").addEventListener("change", (e) => {
       handleFilesUpload(e.target.files);
