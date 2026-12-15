@@ -4,9 +4,17 @@ A local desktop workspace for assembling documents page by page. Folio is useful
 
 ![Folio with two sample documents](docs/media/screenshot.png)
 
-## Web edition — Oficina de Documentos
+## Web edition | Oficina de Documentos
 
 The browser edition keeps the desktop project intact and uses PDF.js for previews and pdf-lib for page assembly. Documents are processed locally in the browser; an internet connection is required to load the pinned dependencies. See [web setup, deployment and test notes](docs/WEB.md). The [GitHub Pages address](https://itsmiguelmatos.github.io/pdf-assembly-studio/) is available once Pages is configured for `main` / `docs`.
+
+## Privacy and document lifecycle
+
+Folio runs in the browser, not on GitHub's servers. GitHub Pages serves only the public application files. Opening a PDF reads its bytes on the visitor's device; thumbnails, filenames, page order, and the assembled output are kept in browser memory during the session. The application does not upload documents, create commits from user files, keep a server-side history, or use localStorage, sessionStorage, IndexedDB, cookies or a service worker to retain the workspace. There is no account, analytics or backend for document processing.
+
+Closing, navigating away from or reloading the page discards the workspace. The **Limpar sessão** button also clears the workspace, cancels the active preview task and revokes temporary download URLs. An exported PDF remains wherever the user saved it, and the original files are not deleted.
+
+GitHub Pages and the external font/library providers may receive ordinary web request metadata, such as IP addresses, and the browser may cache static assets. The app does not intentionally send document data in those requests. Browser-managed memory, crash recovery, operating-system swap and third-party code are outside the app's full control; this is not a forensic secure-erasure guarantee. Folio is not a redaction tool: original page contents may still contain sensitive information.
 
 ## Using the workspace
 
