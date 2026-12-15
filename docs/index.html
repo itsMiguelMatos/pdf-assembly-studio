@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="Organize, mescle e extraia páginas de PDF diretamente no navegador, sem enviar seus documentos a um servidor." />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net; object-src 'none'; base-uri 'none'; form-action 'none'" />
-  <title>folio. — Oficina de Documentos</title>
-  <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=1" />
+  <title>folio. Oficina de Documentos</title>
+  <meta name="referrer" content="no-referrer" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=2" />
   <meta name="theme-color" content="#1b4d3e" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1004,7 +1005,7 @@
           <tr>
             <th>Nome:</th>
             <td>
-              <input type="text" class="inspector-name-input" id="metaNameInput" placeholder="Nome da página..." />
+              <input type="text" class="inspector-name-input" id="metaNameInput" autocomplete="off" spellcheck="false" placeholder="Nome da página..." />
             </td>
           </tr>
         </tbody>
@@ -1018,7 +1019,8 @@
       <button type="button" class="btn-outline-folio" id="extractBtn">
         Extrair páginas selecionadas
       </button>
-      <p class="privacy-note">Seus arquivos ficam neste navegador. Nenhum PDF é enviado ao servidor.</p>
+      <p class="privacy-note">Seus PDFs ficam somente nesta sessão do navegador. Nada é enviado ao GitHub. Ao sair ou recarregar, a bancada é descartada.</p>
+      <button type="button" class="btn-secondary-folio" id="clearSessionBtn">Limpar sessão</button>
     </aside>
   </main>
 
@@ -1026,6 +1028,6 @@
   <div class="folio-toast" id="folioToast" role="status" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app.js?v=2"></script>
 </body>
 </html>
