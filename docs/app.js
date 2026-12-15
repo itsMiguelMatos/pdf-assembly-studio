@@ -1,3 +1,4 @@
+import {detectFormat, imageToPdf, docxToPdf} from "./import-engine.js?v=3";
 
     let pdfjsLib;
     const PDFJS_BASE = "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/";
@@ -268,7 +269,7 @@
       const grid = document.getElementById("pagesGrid");
       grid.innerHTML = "";
 
-      if(!state.sequence.length){const note=document.createElement("p");note.className="empty-note";note.textContent="Adicione seus PDFs para começar. Você pode arrastar os arquivos para esta bancada.";grid.appendChild(note);}
+      if(!state.sequence.length){const note=document.createElement("p");note.className="empty-note";note.textContent="Adicione PDFs, DOCX ou imagens para começar. Você pode arrastar os arquivos para esta bancada.";grid.appendChild(note);}
       state.sequence.forEach((item, index) => {
         const card = document.createElement("article");
         const isSelected = state.selectedUids.has(item.uid);
@@ -413,7 +414,7 @@
       const addTile = document.createElement("button");
       addTile.type = "button";
       addTile.className = "add-pdf-tile";
-      addTile.innerHTML = `<span>+ Adicionar PDFs</span>`;
+      addTile.innerHTML = `<span>+ Adicionar arquivos</span><small>PDF · DOCX · JPG · PNG</small>`;
       addTile.disabled=busy;
       addTile.addEventListener("click", () => {
         document.getElementById("pdfFileInput").click();
@@ -728,50 +729,125 @@
       renderAll();
     }
 
+    function pdfOptions(bytes){
+      return {data:bytes.slice(),isEvalSupported:false,enableXfa:false,cMapUrl:PDFJS_BASE+"cmaps/",cMapPacked:true,standardFontDataUrl:PDFJS_BASE+"standard_fonts/",wasmUrl:PDFJS_BASE+"wasm/"};
+    }
+    async function renderPdfPage(pdf,index,maxSide){
+      let page,canvas;
+      try{
+        page=await pdf.getPage(index);
+        const natural=page.getViewport({scale:1});
+        const viewport=page.getViewport({scale:Math.min(2,maxSide/Math.max(natural.width,natural.height))});
+        canvas=document.createElement("canvas");
+        canvas.width=Math.max(1,Math.ceil(viewport.width));canvas.height=Math.max(1,Math.ceil(viewport.height));
+        const ctx=canvas.getContext("2d",{alpha:false});
+        if(!ctx)throw Error("Prévia indisponível.");
+        ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+        await page.render({canvas,canvasContext:ctx,viewport,background:"#ffffff"}).promise;
+        return {url:canvas.toDataURL("image/jpeg",.92),width:natural.width,height:natural.height};
+      }finally{page?.cleanup();if(canvas)canvas.width=canvas.height=0;}
+    }
     async function handleFilesUpload(fileList) {
-      if(busy) {showToast("Aguarde a operação atual terminar.");return;}
-      const files=Array.from(fileList).filter(f=>f.type==="application/pdf"||/\.pdf$/i.test(f.name));
-      if(!files.length){showToast("Escolha um arquivo PDF.");return;}
+      if(busy){showToast("Aguarde a operação atual terminar.");return;}
+      const files=Array.from(fileList);
+      if(!files.length)return;
       const epoch=sessionEpoch;
-      setBusy(true);renderAll();let added=0;const errors=[];let previewErrors=0;
-      try {
-        const engine=await loadEngine();
-        if(epoch!==sessionEpoch)return;
+      setBusy(true);renderAll();
+      let added=0,previewErrors=0;const errors=[],notices=[];
+      let engine=null;
+      try{
+        if(!window.PDFLib)throw Error("Biblioteca de exportação indisponível. Recarregue a página com internet.");
+        // Rendering is optional; valid PDFs remain usable if the viewer fails.
+        try{engine=await loadEngine();}catch{}
         for(const file of files){
           if(epoch!==sessionEpoch)return;
-          let pdf;let loadingTask;
-          try {
-            const bytes=new Uint8Array(await file.arrayBuffer());
-            if(epoch!==sessionEpoch){bytes.fill(0);return;}
-            const source=await window.PDFLib.PDFDocument.load(bytes);
-            if(epoch!==sessionEpoch){bytes.fill(0);return;}
-            loadingTask=engine.getDocument({data:bytes.slice(),isEvalSupported:false,enableXfa:false,cMapUrl:PDFJS_BASE+"cmaps/",cMapPacked:true,standardFontDataUrl:PDFJS_BASE+"standard_fonts/",wasmUrl:PDFJS_BASE+"wasm/"});
-            activeLoadingTask=loadingTask;
-            loadingTask.onPassword=()=>{void loadingTask.destroy().catch(()=>{});};
-            pdf=await loadingTask.promise;
-            if(epoch!==sessionEpoch){bytes.fill(0);return;}
-            if(source.getPageCount()!==pdf.numPages)throw new Error("Contagem de páginas inconsistente.");
-            const pages=[];const docId="doc_"+createUid();const baseTitle=file.name.replace(/\.pdf$/i,"");
-            for(let i=1;i<=pdf.numPages;i++){
-              if(epoch!==sessionEpoch){bytes.fill(0);return;}
-              showToast(`${file.name}: página ${i}/${pdf.numPages}`);
-              let thumbUrl=null;let page;
-              try{page=await pdf.getPage(i);const original=page.getViewport({scale:1});const viewport=page.getViewport({scale:Math.min(1.6,800/Math.max(original.width,original.height))});const canvas=document.createElement("canvas");canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);const ctx=canvas.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);await page.render({canvas,canvasContext:ctx,viewport}).promise;thumbUrl=canvas.toDataURL("image/jpeg",.86);canvas.width=canvas.height=0;}
-              catch{previewErrors++;}finally{page?.cleanup();}
-              pages.push({pageIndex:i-1,customName:`${baseTitle} — Pág. ${i}`,title:file.name,subtitle:`Página ${i}`,thumbUrl});
+          let bytes,pdf,task,source,retained=false;
+          try{
+            if(file.size===0)throw Error("Arquivo vazio.");
+            if(file.size>100*1024*1024)throw Error("Arquivo excede 100 MB.");
+            bytes=new Uint8Array(await file.arrayBuffer());
+            if(epoch!==sessionEpoch)return;
+            const format=detectFormat(bytes);
+            if(format.kind==="zip"){
+              const converted=await docxToPdf(bytes);
+              bytes.fill(0);bytes=converted.bytes;
+              notices.push(file.name+": "+converted.notice);
+            }else if(format.kind==="png"||format.kind==="jpg"){
+              const converted=await imageToPdf(bytes,format.kind);
+              bytes.fill(0);bytes=converted;
+            }else if(format.kind==="ole"){
+              throw Error("Formato Word antigo (.doc). Salve como DOCX ou PDF antes de importar.");
+            }else if(format.kind!=="pdf"&&!/\.pdf$/i.test(file.name)&&file.type!=="application/pdf"){
+              throw Error("Formato não reconhecido. Use PDF, DOCX, JPG ou PNG.");
             }
-            if(epoch!==sessionEpoch){bytes.fill(0);return;}
-            if(!pages.length)throw new Error("PDF sem páginas.");
-            const doc={id:docId,name:file.name,bytes,pages};state.docs.push(doc);
-            for(const p of pages)state.sequence.push({...p,uid:createUid(),docId,docName:doc.name,rotation:0});added++;
-          }catch{if(epoch!==sessionEpoch)return;errors.push(file.name+": PDF inválido, protegido ou incompatível.");}
-          finally{try{if(pdf)await pdf.destroy();else if(loadingTask)await loadingTask.destroy();}catch{}if(activeLoadingTask===loadingTask)activeLoadingTask=null;}
+            if(epoch!==sessionEpoch)return;
+            try{source=await window.PDFLib.PDFDocument.load(bytes);}
+            catch{
+              // A PDF can include a stray prefix before the header. Only trim
+              // when the original parser fails, since cross-reference offsets
+              // may be relative to the original file.
+              if(format.kind==="pdf"&&format.offset>0){
+                const trimmed=bytes.slice(format.offset);
+                try{source=await window.PDFLib.PDFDocument.load(trimmed);bytes.fill(0);bytes=trimmed;}catch{trimmed.fill(0);}
+              }
+            }
+            if(epoch!==sessionEpoch)return;
+            if(engine){
+              try{
+                task=engine.getDocument(pdfOptions(bytes));
+                activeLoadingTask=task;
+                task.onPassword=()=>{void task.destroy().catch(()=>{});};
+                pdf=await task.promise;
+              }catch{}
+            }
+            if(epoch!==sessionEpoch)return;
+            if(!source&&!pdf)throw Error(format.kind==="unknown"?"O conteúdo não tem um cabeçalho PDF reconhecível. Confira se o arquivo original abre no leitor de PDF.":"Documento protegido, danificado ou incompatível.");
+            const count=source?source.getPageCount():pdf.numPages;
+            if(!count||count>1000||state.sequence.length+count>1500)throw Error("Limite de 1000 páginas por arquivo e 1500 na sequência.");
+            let repaired=null;
+            if(!source){
+              if(!window.confirm("O PDF "+file.name+" não permite copiar as páginas originais. Converter as páginas em imagens para recuperar o documento? O texto não será pesquisável."))throw Error("Recuperação cancelada.");
+              repaired=await window.PDFLib.PDFDocument.create();
+            }
+            const pages=[],docId="doc_"+createUid(),baseTitle=file.name.replace(/\.[^.]+$/,"");
+            for(let i=1;i<=count;i++){
+              if(epoch!==sessionEpoch)return;
+              showToast(file.name+": página "+i+"/"+count);
+              let thumbUrl=null;
+              if(pdf&&i<=pdf.numPages){
+                try{
+                  const preview=await renderPdfPage(pdf,i,repaired?2200:800);
+                  thumbUrl=preview.url;
+                  if(repaired){
+                    const image=await repaired.embedJpg(preview.url);
+                    repaired.addPage([preview.width,preview.height]).drawImage(image,{x:0,y:0,width:preview.width,height:preview.height});
+                  }
+                }catch{if(repaired)throw Error("Não foi possível recuperar todas as páginas.");previewErrors++;}
+              }else{previewErrors++;}
+              pages.push({pageIndex:i-1,customName:baseTitle+" / Pág. "+i,title:file.name,subtitle:"Página "+i,thumbUrl});
+            }
+            if(repaired){
+              const recovered=await repaired.save();
+              bytes.fill(0);bytes=recovered;
+              notices.push(file.name+": recuperado como imagens; sem texto pesquisável.");
+            }
+            if(epoch!==sessionEpoch)return;
+            const doc={id:docId,name:file.name,bytes,pages};
+            state.docs.push(doc);retained=true;
+            for(const p of pages)state.sequence.push({...p,uid:createUid(),docId,docName:doc.name,rotation:0});
+            added++;
+          }catch(e){if(epoch!==sessionEpoch)return;errors.push(file.name+": "+(e.message||"Não foi possível ler o arquivo."));}
+          finally{
+            if(!retained)bytes?.fill(0);
+            try{if(pdf)await pdf.destroy();else if(task)await task.destroy();}catch{}
+            if(activeLoadingTask===task)activeLoadingTask=null;
+          }
         }
-      }catch{if(epoch===sessionEpoch)errors.push("Não foi possível carregar o motor PDF.");}
+      }catch(e){if(epoch===sessionEpoch)errors.push(e.message||"Motor indisponível.");}
       finally{if(epoch===sessionEpoch){state.activeTab="sequence";if(added&&state.sequence.length)selectPage(state.sequence.at(-1).uid,false);setBusy(false);renderAll();}}
       if(epoch!==sessionEpoch)return;
-      if(errors.length||previewErrors){showToast(`${added} PDF(s) adicionado(s). ${errors.length} falha(s) de importação; ${previewErrors} prévia(s) indisponível(is).`);if(errors.length)window.alert("Não foi possível importar:\n"+errors.join("\n"));}
-      else showToast(`${added} PDF(s) adicionado(s).`);
+      showToast(added+" arquivo(s) adicionado(s)."+(previewErrors?" "+previewErrors+" página(s) sem prévia.":"")+(errors.length?" "+errors.length+" falha(s).":""));
+      if(errors.length||notices.length)window.alert([errors.length?"Não foi possível importar:\n"+errors.join("\n"):"",notices.length?"Conversões:\n"+notices.join("\n"):""].filter(Boolean).join("\n\n"));
     }
     async function buildExportPdf(items, epoch) {
       if(!window.PDFLib)throw new Error("Motor PDF indisponível. Recarregue a página.");

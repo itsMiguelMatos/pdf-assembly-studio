@@ -8,6 +8,10 @@ A local desktop workspace for assembling documents page by page. Folio is useful
 
 The browser edition keeps the desktop project intact and uses PDF.js for previews and pdf-lib for page assembly. Documents are processed locally in the browser; an internet connection is required to load the pinned dependencies. See [web setup, deployment and test notes](docs/WEB.md). The [GitHub Pages address](https://itsmiguelmatos.github.io/pdf-assembly-studio/) is available once Pages is configured for `main` / `docs`.
 
+### Mixed document input
+
+The browser edition accepts PDF, DOCX, JPEG and PNG together. File signatures are checked before conversion; PDF import and export are independent of thumbnail rendering. Valid PDFs retain page objects. If the original PDF cannot be copied but PDF.js can render it, raster recovery is available only with explicit consent and loses searchable text. DOCX is reconstructed locally on A4 using Mammoth and pdf-lib: text, basic headings, lists, table text and embedded PNG/JPEG images are supported, but Word pagination, exact layout, unsupported characters and complex formatting are not guaranteed. Images are fitted onto A4. Old .doc and password-protected files are not supported. Limits: 100 MB per file, 1000 pages per document, 1500 pages in the sequence. No documents are sent to a conversion service.
+
 ## Privacy and document lifecycle
 
 Folio runs in the browser, not on GitHub's servers. GitHub Pages serves only the public application files. Opening a PDF reads its bytes on the visitor's device; thumbnails, filenames, page order, and the assembled output are kept in browser memory during the session. The application does not upload documents, create commits from user files, keep a server-side history, or use localStorage, sessionStorage, IndexedDB, cookies or a service worker to retain the workspace. There is no account, analytics or backend for document processing.
