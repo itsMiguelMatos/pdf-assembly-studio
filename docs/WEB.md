@@ -18,6 +18,12 @@ python -m http.server 8000 --directory docs
 
 Abra http://localhost:8000 no navegador. O aplicativo usa versões fixas de PDF.js e pdf-lib via jsDelivr e fontes Google; é preciso internet para carregar as dependências. Os documentos não são enviados a essas dependências nem a um backend pela aplicação.
 
+## Importação de formatos misturados
+
+A bancada aceita PDF, DOCX, JPEG e PNG juntos. O tipo é identificado pela assinatura interna. O PDF original é copiado quando possível; uma falha na miniatura não impede a montagem. PDFs recuperáveis que não podem ser copiados podem ser convertidos em imagens somente mediante confirmação, perdendo a camada de texto pesquisável. Arquivos realmente inválidos ou protegidos podem ser recusados.
+
+DOCX é reconstruído localmente em A4: texto selecionável, títulos básicos, listas, texto de tabelas e imagens PNG/JPEG incorporadas. Não é uma reprodução exata do Word: paginação, fontes, cabeçalhos, estilos complexos e alguns caracteres podem mudar. JPG/PNG são ajustados a páginas A4. O antigo .doc não é suportado. Limites: 100 MB por arquivo, 1000 páginas por documento e 1500 na sequência. Nenhum conversor externo recebe os documentos.
+
 ## Privacidade e descarte da sessão
 
 O GitHub Pages hospeda apenas os arquivos públicos da aplicação. Os PDFs selecionados, nomes de arquivos, miniaturas, ordem das páginas e resultado da montagem são processados na memória do navegador. O Folio não envia documentos ao GitHub, não possui banco de dados ou histórico de documentos no servidor e não usa armazenamento persistente da sessão no navegador.
@@ -28,7 +34,7 @@ O GitHub e os provedores das bibliotecas e fontes podem receber metadados normai
 
 ## Operações
 
-- Adicionar vários PDFs pelo seletor ou arrastar arquivos para a bancada.
+- Adicionar PDFs, DOCX, JPG e PNG pelo seletor ou arrastar arquivos para a bancada.
 - Reordenar com arraste, pelas setas da barra de página ou Alt + setas quando o cartão estiver em foco.
 - Selecionar páginas com Ctrl/Cmd, selecionar todas e limpar seleção.
 - Girar, duplicar, remover e renomear rótulos de páginas.
